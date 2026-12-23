@@ -313,3 +313,95 @@ test_that("rank-deficient warnings do not suggest options that cannot help", {
   out <- capture.output(suppressWarnings(hausman_test(mg, pmg, sigmamore = FALSE, method = "ginv")))
   expect_true(any(grepl("reduced-rank statistic", out, fixed = TRUE)))
 })
+
+# trend = TRUE ----------------------------------------------------------------
+
+trend_data <- function() {
+  data <- generate_panel_data(n_groups = 5, n_time = 30, seed = 123)
+  g <- match(data$country, unique(data$country))
+  data$gdp <- data$gdp + 0.05 * g * (data$year - min(data$year))
+  data
+}
+
+trend_fit <- function(data, estimator, trend, ...) {
+  panel_ardl(gdp ~ inflation + investment, data = data, id = "country",
+             time = "year", estimator = estimator, trend = trend, ...)
+}
+
+test_that("trend = TRUE changes the model for every estimator", {
+  data <- trend_data()
+  for (est in c("pmg", "mg", "dfe")) {
+    m0 <- trend_fit(data, est, FALSE)
+    m1 <- trend_fit(data, est, TRUE)
+    expect_false("_trend" %in% names(m0$short_run))
+    expect_true("_trend" %in% names(m1$short_run))
+    expect_equal(ncol(m1$design), ncol(m0$design) + 1)
+    expect_gt(m1$loglik, m0$loglik)
+    expect_false(isTRUE(all.equal(m1$long_run, m0$long_run)))
+    expect_output(summary(m1), "_trend")
+  }
+})
+
+test_that("trend = TRUE equals lm() with a trend (MG by country, DFE pooled)", {
+  data <- trend_data()
+  z <- do.call(rbind, lapply(split(data, data$country), function(x) {
+    x <- x[order(x$year), ]
+    n <- nrow(x)
+    data.frame(id = x$country[-1], dy = diff(x$gdp), ly = x$gdp[-n],
+               inf = x$inflation[-1], inv = x$investment[-1],
+               dinf = diff(x$inflation), dinv = diff(x$investment),
+               tr = x$year[-1] - min(data$year))
+  }))
+  cf <- sapply(split(z, z$id), function(x) coef(lm(dy ~ . - id, data = x)))
+  mg <- trend_fit(data, "mg", TRUE)
+  expect_equal(unname(mg$long_run),
+               unname(c(mean(-cf["inf", ] / cf["ly", ]),
+                        mean(-cf["inv", ] / cf["ly", ]))), tolerance = 1e-8)
+  expect_equal(mg$short_run[["_trend"]], mean(cf["tr", ]), tolerance = 1e-8)
+
+  fe <- lm(dy ~ . - id + factor(id), data = z)
+  dfe <- trend_fit(data, "dfe", TRUE)
+  expect_equal(dfe$short_run[["_trend"]], coef(fe)[["tr"]], tolerance = 1e-8)
+  expect_equal(dfe$short_run_se[["_trend"]],
+               summary(fe)$coefficients["tr", 2], tolerance = 1e-8)
+})
+
+test_that("PMG with trend fits each panel as lm() given the long-run estimate", {
+  data <- trend_data()
+  m <- trend_fit(data, "pmg", TRUE)
+  tr <- sapply(split(data, data$country), function(x) {
+    x <- x[order(x$year), ]
+    n <- nrow(x)
+    ec <- x$gdp[-n] - m$long_run[[1]] * x$inflation[-1] -
+      m$long_run[[2]] * x$investment[-1]
+    coef(lm(diff(x$gdp) ~ ec + diff(x$inflation) + diff(x$investment) +
+              I(x$year[-1] - min(data$year))))[[5]]
+  })
+  expect_equal(m$short_run[["_trend"]], mean(tr), tolerance = 1e-8)
+})
+
+test_that("trend works with a non-numeric time variable, hausman_test and diagnostics", {
+  data <- trend_data()
+  a <- trend_fit(data, "mg", TRUE)
+  data$year <- as.Date(paste0(data$year, "-01-01"))
+  b <- trend_fit(data, "mg", TRUE)
+  expect_equal(b$short_run, a$short_run)
+  data <- trend_data()
+  expect_error(suppressWarnings(
+    hausman_test(a, trend_fit(data, "pmg", FALSE), quiet = TRUE)), "trend")
+  expect_s3_class(ardl_diagnostics(a), "ardl_diagnostics")
+})
+
+test_that("trend = FALSE gives the results of version 2.1.2", {
+  # long-run coefficients, error correction and log-likelihood from 2.1.2
+  ref <- list(
+    pmg = c(0.6358140767, 1.0195367168, -0.0321907322, 100.8837510777),
+    mg = c(-2.6393096851, 0.0207810612, -0.0306877108, 109.8381334250),
+    dfe = c(1.0821903675, -0.2122119021, -0.0611681827, 85.8873961081)
+  )
+  for (est in names(ref)) {
+    m <- trend_fit(trend_data(), est, FALSE)
+    expect_equal(unname(c(m$long_run, m$ec_coef, m$loglik)), ref[[est]],
+                 tolerance = if (est == "pmg") 1e-5 else 1e-8)
+  }
+})

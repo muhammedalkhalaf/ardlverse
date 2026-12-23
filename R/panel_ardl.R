@@ -33,7 +33,12 @@
 #' @param q Integer or numeric vector. Lags for independent variables (default 1).
 #' @param estimator Character. One of \code{"pmg"}, \code{"mg"}, \code{"dfe"}.
 #' @param ec Logical. If \code{TRUE}, display error-correction form (default \code{TRUE}).
-#' @param trend Logical. Include a deterministic time trend (default \code{FALSE}).
+#' @param trend Logical. If \code{TRUE}, a linear time trend enters the
+#'   short-run part of each panel's equation next to the constant (default
+#'   \code{FALSE}). It counts from the first period in the data, in the units of
+#'   \code{time} when that is numeric and in periods otherwise. PMG and MG estimate
+#'   one trend coefficient per panel, DFE a common one; it is reported as
+#'   \code{_trend} in \code{short_run}.
 #' @param start_time Optional. Restrict estimation to observations at or after this time.
 #' @param cluster Logical. If \code{TRUE}, use cluster-robust standard errors where applicable (default \code{FALSE}).
 #' @param maxiter Integer. Maximum iterations for PMG optimization (default 100).
@@ -98,6 +103,15 @@ panel_ardl <- function(formula, data, id, time, p = 1, q = 1,
   data   <- data[order(data[[id]], data[[time]]), ]
   groups <- unique(data[[id]])
   n_groups <- length(groups)
+
+  if (trend) {
+    tt <- data[[time]]
+    data[[".trend"]] <- if (is.numeric(tt)) {
+      tt - min(tt, na.rm = TRUE)
+    } else {
+      match(tt, sort(unique(tt))) - 1
+    }
+  }
 
   if (length(q) == 1)
     q <- rep(q, length(x_vars))
@@ -188,6 +202,11 @@ panel_ardl <- function(formula, data, id, time, p = 1, q = 1,
       X_diff <- cbind(X_diff, col)
       colnames(X_diff)[ncol(X_diff)] <- paste0("D.", y_var, ".L", lag)
     }
+  }
+
+  # Linear trend, a short-run regressor next to the constant
+  if (trend) {
+    X_diff <- cbind(X_diff, `_trend` = data[[".trend"]][2:n])
   }
 
   # Combine and drop rows with any NA

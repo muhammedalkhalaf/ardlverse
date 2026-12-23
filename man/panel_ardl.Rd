@@ -37,7 +37,12 @@ panel_ardl(
 
 \item{ec}{Logical. If \code{TRUE}, display error-correction form (default \code{TRUE}).}
 
-\item{trend}{Logical. Include a deterministic time trend (default \code{FALSE}).}
+\item{trend}{Logical. If \code{TRUE}, a linear time trend enters the
+  short-run part of each panel's equation next to the constant (default
+  \code{FALSE}). It counts from the first period in the data, in the units of
+  \code{time} when that is numeric and in periods otherwise. PMG and MG estimate
+  one trend coefficient per panel, DFE a common one; it is reported as
+  \code{_trend} in \code{short_run}.}
 
 \item{start_time}{Optional. Restrict estimation to observations at or after this time.}
 

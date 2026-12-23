@@ -13,11 +13,38 @@
 #'   \item \strong{Stability}: CUSUM and CUSUMSQ tests
 #' }
 #'
+#' \strong{Panel models.} For a \code{panel_ardl} fit every test is computed
+#' panel by panel, so no lag and no cumulative sum crosses from one panel into
+#' the next, and each panel has its own residual variance. The panel results are
+#' then combined under independence across panels:
+#' \itemize{
+#'   \item Breusch-Godfrey and ARCH: F version of the auxiliary regression in
+#'     each panel (the Breusch-Godfrey regression includes the regressors of the
+#'     panel's equation); each p-value is converted to a chi-squared value with
+#'     \code{lags} (or \code{arch_lags}) degrees of freedom and the values are
+#'     summed.
+#'   \item Ljung-Box, Breusch-Pagan and Jarque-Bera: sum of the panel
+#'     statistics, with the sum of their degrees of freedom.
+#'   \item Shapiro-Wilk: Fisher's combination, -2 times the sum of the log
+#'     p-values, chi-squared with two degrees of freedom per panel.
+#'   \item CUSUM and CUSUMSQ: each panel's path is divided by the square root of
+#'     its length; the bound uses the level 1 - 0.95^(1/N) in each of the N
+#'     panels, so that the level over all panels is 5\%.
+#' }
+#' The combination is a package choice. The p-values of the single panels are in
+#' \code{by_panel}. The tests assume no cross-sectional dependence. Panels that
+#' are too short for a test are left out of it, with a warning. The approximations
+#' are poor when a panel has few observations relative to its regressors and
+#' \code{lags}; choose a small \code{lags} there.
+#'
 #' @param model An estimated model object (panel_ardl, boot_ardl, qnardl, or fourier_ardl)
 #' @param lags Integer. Number of lags for serial correlation tests (default: 4)
 #' @param arch_lags Integer. Number of lags for ARCH test (default: 4)
 #'
-#' @return An object of class "ardl_diagnostics" containing all test results
+#' @return An object of class "ardl_diagnostics" containing all test results. For
+#'   a \code{panel_ardl} fit also \code{group_ids}, \code{npanels} and
+#'   \code{by_panel}, a data frame with the number of observations and the
+#'   p-values of each panel (\code{NA} where a panel is too short for a test).
 #'
 #' @examples
 #' \donttest{
@@ -31,16 +58,18 @@
 #' }
 #'
 #' @export
-#' @importFrom stats residuals fitted lm pchisq pf shapiro.test Box.test
+#' @importFrom stats residuals fitted lm pchisq pf shapiro.test Box.test qchisq embed
+#'   uniroot setNames ave sd
 #' @importFrom lmtest bgtest bptest resettest
 ardl_diagnostics <- function(model, lags = 4, arch_lags = 4) {
   
-  # Extract residuals and model
+  # Panel models: panel-by-panel tests
   if (inherits(model, "panel_ardl")) {
-    resid <- model$residuals
-    fitted_vals <- model$fitted
-    lm_model <- NULL
-  } else if (inherits(model, "boot_ardl")) {
+    return(.panel_diagnostics(model, lags, arch_lags))
+  }
+
+  # Extract residuals and model
+  if (inherits(model, "boot_ardl")) {
     resid <- residuals(model$model)
     fitted_vals <- fitted(model$model)
     lm_model <- model$model
@@ -117,6 +146,185 @@ ardl_diagnostics <- function(model, lags = 4, arch_lags = 4) {
   
   class(results) <- c("ardl_diagnostics", "list")
   return(results)
+}
+
+
+# -----------------------------------------------------------------------------
+# Panel models: every test within panels, then combined across panels
+# -----------------------------------------------------------------------------
+.panel_diagnostics <- function(model, lags, arch_lags) {
+
+  if (is.null(model$group_ids) || is.null(model$design)) {
+    stop("This panel_ardl fit has no panel identifiers (it was made by an ",
+         "earlier version of the package). Estimate the model again.")
+  }
+
+  ids    <- unique(model$group_ids)
+  rows   <- split(seq_along(model$residuals),
+                  factor(match(model$group_ids, ids), levels = seq_along(ids)))
+  resid  <- unname(model$residuals)
+  fitted_vals <- unname(model$fitted)
+
+  tests <- lapply(rows, function(i) {
+    .one_panel_tests(resid[i], fitted_vals[i], model$design[i, , drop = FALSE],
+                     lags, arch_lags)
+  })
+  pick <- function(test, what) {
+    vapply(tests, function(x) x[[test]][[what]], numeric(1), USE.NAMES = FALSE)
+  }
+  test_names <- c("serial_corr", "ljung_box", "hetero_bp", "arch",
+                  "normality", "shapiro")
+
+  results <- lapply(setNames(test_names, test_names), function(test) {
+    stat <- pick(test, "statistic")
+    df   <- pick(test, "df")
+    used <- !is.na(stat)
+    out <- list(
+      statistic = if (any(used)) sum(stat[used]) else NA_real_,
+      parameter = if (any(used)) sum(df[used]) else NA_real_,
+      p.value   = NA_real_,
+      npanels   = sum(used)
+    )
+    out$p.value <- pchisq(out$statistic, out$parameter, lower.tail = FALSE)
+    out
+  })
+  results$serial_corr$method <-
+    "Breusch-Godfrey test by panel (F version), combined across panels"
+  results$ljung_box$method <- "Ljung-Box test by panel, sum of the statistics"
+  results$hetero_bp$method <- "Breusch-Pagan test by panel, sum of the statistics"
+  results$arch$method <-
+    "ARCH-LM test by panel (F version), combined across panels"
+  results$normality$method <- "Jarque-Bera test by panel, sum of the statistics"
+  results$shapiro$method <- "Shapiro-Wilk test by panel, Fisher's combination"
+
+  # Skewness and kurtosis of the residuals standardised within panels
+  z <- unlist(lapply(rows, function(i) {
+    e <- resid[i] - mean(resid[i])
+    e / sqrt(mean(e^2))
+  }), use.names = FALSE)
+  results$normality$skewness <- mean(z^3)
+  results$normality$kurtosis <- mean(z^4)
+
+  short <- vapply(results, function(x) x$npanels < length(ids), logical(1))
+  if (any(short)) {
+    warning("Some panels are too short for: ",
+            paste(names(short)[short], collapse = ", "),
+            ". They are left out of these tests; use smaller 'lags' or ",
+            "'arch_lags'.", call. = FALSE)
+  }
+
+  # CUSUM and CUSUMSQ: path of each panel over sqrt(T_i), common bound
+  crit <- .sup_bridge_crit(1 - 0.95^(1 / length(ids)))
+  cus  <- lapply(rows, function(i) .cusum_test(resid[i])$cusum / sqrt(length(i)))
+  csq  <- lapply(rows, function(i) {
+    x <- .cusumsq_test(resid[i])
+    list(path = x$cusumsq, expected = x$expected,
+         bound = (x$upper_bound - x$expected) * crit / 1.358)
+  })
+  out_c <- vapply(cus, function(x) any(abs(x) > crit), logical(1))
+  out_s <- vapply(csq, function(x) any(abs(x$path - x$expected) > x$bound),
+                  logical(1))
+  cus   <- unlist(cus, use.names = FALSE)
+  csq   <- do.call(rbind, lapply(csq, as.data.frame))
+
+  results$cusum <- list(
+    cusum = cus,
+    upper_bound = rep(crit, length(cus)),
+    lower_bound = rep(-crit, length(cus)),
+    crosses_bounds = any(out_c),
+    panels_crossing = ids[out_c],
+    method = "CUSUM Test for Parameter Stability, by panel"
+  )
+  results$cusumsq <- list(
+    cusumsq = csq$path,
+    expected = csq$expected,
+    upper_bound = csq$expected + csq$bound,
+    lower_bound = csq$expected - csq$bound,
+    crosses_bounds = any(out_s),
+    panels_crossing = ids[out_s],
+    method = "CUSUM of Squares Test, by panel"
+  )
+
+  results$by_panel <- data.frame(
+    panel = ids,
+    nobs = lengths(rows, use.names = FALSE),
+    lapply(setNames(test_names, test_names), pick, what = "p.value"),
+    cusum_crosses = unname(out_c),
+    cusumsq_crosses = unname(out_s)
+  )
+
+  results$residuals <- unlist(lapply(rows, function(i) resid[i]),
+                              use.names = FALSE)
+  results$fitted    <- unlist(lapply(rows, function(i) fitted_vals[i]),
+                              use.names = FALSE)
+  results$group_ids <- rep(ids, lengths(rows))
+  results$npanels   <- length(ids)
+  results$nobs      <- length(resid)
+
+  class(results) <- c("ardl_diagnostics", "list")
+  results
+}
+
+
+# Tests for the residuals of one panel. Each returns a chi-squared statistic
+# (exact transform of the p-value for the F and Shapiro-Wilk tests), its degrees
+# of freedom and the p-value, or NA when the panel is too short.
+.one_panel_tests <- function(e, fit, X, lags, arch_lags) {
+
+  n <- length(e)
+  none <- list(statistic = NA_real_, df = NA_real_, p.value = NA_real_)
+  chi <- function(stat, df) {
+    list(statistic = stat, df = df,
+         p.value = pchisq(stat, df, lower.tail = FALSE))
+  }
+  from_log_p <- function(log_p, df) {
+    list(statistic = qchisq(log_p, df, lower.tail = FALSE, log.p = TRUE),
+         df = df, p.value = exp(log_p))
+  }
+  # F test of adding the columns L to the regression of y on Z
+  add_f <- function(y, Z, L) {
+    df2 <- length(y) - qr(cbind(Z, L))$rank
+    if (df2 < 1) return(none)
+    ssr0 <- sum(qr.resid(qr(Z), y)^2)
+    ssr1 <- sum(qr.resid(qr(cbind(Z, L)), y)^2)
+    f <- ((ssr0 - ssr1) / ncol(L)) / (ssr1 / df2)
+    from_log_p(pf(f, ncol(L), df2, lower.tail = FALSE, log.p = TRUE), ncol(L))
+  }
+  # Lags 1..k inside the panel; pre-sample values are set to zero, as in
+  # lmtest::bgtest()
+  lag_mat <- function(x, k) {
+    vapply(seq_len(k), function(l) c(numeric(l), x[seq_len(n - l)]), numeric(n))
+  }
+
+  out <- list(serial_corr = none, ljung_box = none, hetero_bp = none,
+              arch = none, normality = none, shapiro = none)
+
+  e2 <- e^2
+  if (n > lags) {
+    out$serial_corr <- add_f(e, X, lag_mat(e, lags))
+    out$ljung_box <- chi(unname(Box.test(e, lag = lags,
+                                         type = "Ljung-Box")$statistic), lags)
+  }
+  bp <- .manual_bp_test(e, fit)
+  out$hetero_bp <- chi(bp$statistic, 1)
+  if (n > 2 * arch_lags + 1) {
+    E <- embed(e2 / mean(e2), arch_lags + 1)
+    out$arch <- add_f(E[, 1], matrix(1, nrow(E), 1), E[, -1, drop = FALSE])
+  }
+  out$normality <- chi(.jarque_bera_test(e)$statistic, 2)
+  if (n >= 3 && n <= 5000) {
+    out$shapiro <- from_log_p(log(shapiro.test(e)$p.value), 2)
+  }
+  out
+}
+
+
+# Critical value c with P(sup |B(r)| > c) = alpha for a Brownian bridge B
+# (1.358 for alpha = 0.05)
+.sup_bridge_crit <- function(alpha) {
+  j <- seq_len(100)
+  tail_p <- function(x) 2 * sum((-1)^(j + 1) * exp(-2 * j^2 * x^2)) - alpha
+  uniroot(tail_p, c(0.5, 10), tol = 1e-10)$root
 }
 
 
@@ -315,7 +523,14 @@ summary.ardl_diagnostics <- function(object, ...) {
   cat("              ARDL Model Diagnostic Tests\n")
   cat("====================================================================\n\n")
   
-  cat("Number of observations:", object$nobs, "\n\n")
+  cat("Number of observations:", object$nobs, "\n")
+  panel <- !is.null(object$npanels)
+  if (panel) {
+    cat("Number of panels:      ", object$npanels, "\n")
+    cat("Tests are computed within panels and combined across panels.\n")
+  }
+  lag_label <- if (panel) "  df:       " else "  Lags:     "
+  cat("\n")
   
   # Serial Correlation
   cat("--------------------------------------------------------------------\n")
@@ -325,7 +540,7 @@ summary.ardl_diagnostics <- function(object, ...) {
   if (!is.null(object$serial_corr)) {
     cat("Breusch-Godfrey LM Test:\n")
     cat("  Statistic:", round(object$serial_corr$statistic, 4), "\n")
-    cat("  Lags:     ", object$serial_corr$parameter, "\n")
+    cat(lag_label, object$serial_corr$parameter, "\n")
     cat("  p-value:  ", format.pval(object$serial_corr$p.value, digits = 4), 
         .signif_stars(object$serial_corr$p.value), "\n")
   }
@@ -350,7 +565,7 @@ summary.ardl_diagnostics <- function(object, ...) {
   
   cat("\nARCH-LM Test:\n")
   cat("  Statistic:", round(object$arch$statistic, 4), "\n")
-  cat("  Lags:     ", object$arch$parameter, "\n")
+  cat(lag_label, object$arch$parameter, "\n")
   cat("  p-value:  ", format.pval(object$arch$p.value, digits = 4),
       .signif_stars(object$arch$p.value), "\n")
   cat("\n")
@@ -397,6 +612,11 @@ summary.ardl_diagnostics <- function(object, ...) {
   
   cat("\nCUSUM of Squares Test:\n")
   cat("  Crosses bounds:", ifelse(object$cusumsq$crosses_bounds, "YES ***", "NO"), "\n")
+  if (panel) {
+    cat("\nPanels crossing: CUSUM ", length(object$cusum$panels_crossing),
+        ", CUSUMSQ ", length(object$cusumsq$panels_crossing), " of ",
+        object$npanels, "\nResults of each panel: $by_panel\n", sep = "")
+  }
   
   cat("\n")
   cat("--------------------------------------------------------------------\n")
@@ -406,16 +626,16 @@ summary.ardl_diagnostics <- function(object, ...) {
   # Summary assessment
   issues <- c()
   
-  if (!is.null(object$serial_corr) && object$serial_corr$p.value < 0.05) {
+  if (!is.null(object$serial_corr) && isTRUE(object$serial_corr$p.value < 0.05)) {
     issues <- c(issues, "Serial correlation detected")
   }
-  if (!is.null(object$hetero_bp) && object$hetero_bp$p.value < 0.05) {
+  if (!is.null(object$hetero_bp) && isTRUE(object$hetero_bp$p.value < 0.05)) {
     issues <- c(issues, "Heteroskedasticity detected")
   }
-  if (object$arch$p.value < 0.05) {
+  if (isTRUE(object$arch$p.value < 0.05)) {
     issues <- c(issues, "ARCH effects detected")
   }
-  if (object$normality$p.value < 0.05) {
+  if (isTRUE(object$normality$p.value < 0.05)) {
     issues <- c(issues, "Non-normal residuals")
   }
   if (object$cusum$crosses_bounds || object$cusumsq$crosses_bounds) {
@@ -442,6 +662,7 @@ summary.ardl_diagnostics <- function(object, ...) {
 #' @title Significance Stars Helper
 #' @keywords internal
 .signif_stars <- function(p) {
+  if (is.na(p)) return("")
   if (p < 0.01) return(" ***")
   if (p < 0.05) return(" **")
   if (p < 0.1) return(" *")
@@ -460,12 +681,16 @@ plot.ardl_diagnostics <- function(x, which = 1:4, ...) {
   plots <- list()
   n <- length(x$residuals)
   t <- 1:n
+  # Panel models: one line per panel, against the observation number in the panel
+  panel <- !is.null(x$group_ids)
+  grp <- if (panel) match(x$group_ids, unique(x$group_ids)) else rep(1, n)
+  if (panel) t <- ave(t, grp, FUN = seq_along)
   
   # 1. Residuals vs Time
   if (1 %in% which) {
-    df1 <- data.frame(t = t, residuals = x$residuals)
+    df1 <- data.frame(t = t, residuals = x$residuals, grp = grp)
     
-    plots[[1]] <- ggplot2::ggplot(df1, ggplot2::aes(x = t, y = residuals)) +
+    plots[[1]] <- ggplot2::ggplot(df1, ggplot2::aes(x = t, y = residuals, group = grp)) +
       ggplot2::geom_line(color = "steelblue") +
       ggplot2::geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
       ggplot2::labs(title = "Residuals over Time", x = "Time", y = "Residuals") +
@@ -486,7 +711,12 @@ plot.ardl_diagnostics <- function(x, which = 1:4, ...) {
   
   # 3. Q-Q Plot
   if (3 %in% which) {
-    df3 <- data.frame(residuals = x$residuals)
+    # Panel models: residuals standardised within panels
+    df3 <- data.frame(residuals = if (panel) {
+      ave(x$residuals, grp, FUN = function(e) (e - mean(e)) / sd(e))
+    } else {
+      x$residuals
+    })
     
     plots[[3]] <- ggplot2::ggplot(df3, ggplot2::aes(sample = residuals)) +
       ggplot2::stat_qq(color = "steelblue") +
@@ -499,12 +729,13 @@ plot.ardl_diagnostics <- function(x, which = 1:4, ...) {
   if (4 %in% which) {
     df4 <- data.frame(
       t = t,
+      grp = grp,
       cusum = x$cusum$cusum,
       upper = x$cusum$upper_bound,
       lower = x$cusum$lower_bound
     )
     
-    plots[[4]] <- ggplot2::ggplot(df4, ggplot2::aes(x = t)) +
+    plots[[4]] <- ggplot2::ggplot(df4, ggplot2::aes(x = t, group = grp)) +
       ggplot2::geom_line(ggplot2::aes(y = cusum), color = "steelblue", linewidth = 1) +
       ggplot2::geom_line(ggplot2::aes(y = upper), color = "red", linetype = "dashed") +
       ggplot2::geom_line(ggplot2::aes(y = lower), color = "red", linetype = "dashed") +

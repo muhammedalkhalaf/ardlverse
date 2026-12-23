@@ -47,6 +47,12 @@
 #'   \item \code{vcov}: variance-covariance matrix of long-run coefficients.
 #'   \item \code{sigma}: residual standard error.
 #'   \item \code{estimator}: the estimator used.
+#'   \item \code{residuals}, \code{fitted}: stacked over panels, in time order
+#'     within each panel.
+#'   \item \code{group_ids}: panel identifier of each residual.
+#'   \item \code{design}: regressors of each residual's equation (lagged level
+#'     of y, levels of x, short-run differences and constant), used by
+#'     \code{\link{ardl_diagnostics}}.
 #' }
 #'
 #' @references
@@ -210,6 +216,20 @@ panel_ardl <- function(formula, data, id, time, p = 1, q = 1,
 }
 
 # -----------------------------------------------------------------------------
+# Panel identifiers and regressors stacked in the order of the residuals
+# (kept in the fit for the panel-by-panel tests of ardl_diagnostics())
+# -----------------------------------------------------------------------------
+.stack_panel_design <- function(gdata_list, groups) {
+  n_i <- vapply(gdata_list, function(gd) length(gd$dy), numeric(1))
+  list(
+    group_ids = rep(groups, n_i),
+    design    = do.call(rbind, lapply(gdata_list, function(gd) {
+      cbind(y_lag1 = gd$y_lag1, gd$X_levels, gd$X_diff, `_cons` = 1)
+    }))
+  )
+}
+
+# -----------------------------------------------------------------------------
 # CalcMGE: mean and cross-sectional variance
 #   V = B_demeaned' %*% B_demeaned / (N*(N-1))   (Stata CalcMGE formula)
 # -----------------------------------------------------------------------------
@@ -341,6 +361,7 @@ panel_ardl <- function(formula, data, id, time, p = 1, q = 1,
 
   residuals_all <- do.call(c, res_list)
   fitted_all    <- do.call(c, fit_list)
+  stacked       <- .stack_panel_design(gdata_list, groups)
   nobs          <- length(residuals_all)
 
   list(
@@ -358,6 +379,8 @@ panel_ardl <- function(formula, data, id, time, p = 1, q = 1,
     sigma2_group  = sig2_vec,
     residuals     = residuals_all,
     fitted        = fitted_all,
+    group_ids     = stacked$group_ids,
+    design        = stacked$design,
     nobs          = nobs,
     sigma         = sqrt(mean(residuals_all^2)),
     loglik        = loglik,
@@ -439,6 +462,7 @@ panel_ardl <- function(formula, data, id, time, p = 1, q = 1,
   })
   residuals_all <- do.call(c, lapply(res_list, `[[`, "res"))
   fitted_all    <- do.call(c, lapply(res_list, `[[`, "fit"))
+  stacked       <- .stack_panel_design(gdata_list[valid], groups[valid])
   nobs          <- length(residuals_all)
 
   sig2   <- mean(residuals_all^2)
@@ -459,6 +483,8 @@ panel_ardl <- function(formula, data, id, time, p = 1, q = 1,
     group_theta   = do.call(rbind, lapply(group_results, `[[`, "theta")),
     residuals     = residuals_all,
     fitted        = fitted_all,
+    group_ids     = stacked$group_ids,
+    design        = stacked$design,
     nobs          = nobs,
     sigma         = sqrt(sig2),
     loglik        = loglik
@@ -483,6 +509,7 @@ panel_ardl <- function(formula, data, id, time, p = 1, q = 1,
   ok         <- !sapply(gdata_list, is.null)
   gdata_list <- gdata_list[ok]
   N_valid    <- length(gdata_list)
+  stacked    <- .stack_panel_design(gdata_list, groups[ok])
 
   dy_all    <- do.call(c,    lapply(gdata_list, `[[`, "dy"))
   ylg_all   <- do.call(c,    lapply(gdata_list, `[[`, "y_lag1"))
@@ -579,6 +606,8 @@ panel_ardl <- function(formula, data, id, time, p = 1, q = 1,
     ec_se         = ec_se_val,
     residuals     = fit$residuals,
     fitted        = fit$fitted.values,
+    group_ids     = stacked$group_ids,
+    design        = stacked$design,
     nobs          = n,
     sigma         = sqrt(s2_mle),
     loglik        = loglik

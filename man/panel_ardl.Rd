@@ -56,6 +56,12 @@ An object of class \code{"panel_ardl"} with components:
   \item \code{vcov}: variance-covariance matrix of long-run coefficients.
   \item \code{sigma}: residual standard error.
   \item \code{estimator}: the estimator used.
+  \item \code{residuals}, \code{fitted}: stacked over panels, in time order
+    within each panel.
+  \item \code{group_ids}: panel identifier of each residual.
+  \item \code{design}: regressors of each residual's equation (lagged level
+    of y, levels of x, short-run differences and constant), used by
+    \code{\link{ardl_diagnostics}}.
 }
 }
 \description{

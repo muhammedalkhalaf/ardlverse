@@ -1,3 +1,11 @@
+# ardlverse 2.1.3
+
+* `ardl_diagnostics()` on a `panel_ardl()` fit: the residuals of all panels were tested as one time series. Lags and cumulative sums crossed from one panel into the next, and differences between panel variances were read as ARCH effects, non-normality and instability. Every test is now computed within panels and combined across panels: F version of the Breusch-Godfrey regression with the regressors of the panel's equation, F version of the ARCH regression, sums of the Ljung-Box, Breusch-Pagan and Jarque-Bera statistics, Fisher's combination of the Shapiro-Wilk p-values, and CUSUM and CUSUMSQ paths by panel with a bound for the level over all panels. The combination is a package choice and assumes no cross-sectional dependence. All diagnostics of `panel_ardl()` fits change; diagnostics of single time series are unchanged. Reported by Waleed Ashraf Hamad (issue #1).
+* Monte Carlo, rejection rates at the nominal 5% level when the errors are independent and normal with a different variance in each panel (MG, p = q = 1, 4 lags, 300 samples; 2.1.2 in parentheses). N = 20, T = 30: Breusch-Godfrey 4.0% (40.7%), Ljung-Box 1.3% (41.7%), ARCH 0.7% (91.3%), Jarque-Bera 2.0% (90.3%), CUSUMSQ 0.0% (70.3%). N = 35, T = 12: Breusch-Godfrey 13.0% (97.3%) with 4 lags and 3.7% with 1 lag; use few lags in short panels. The ARCH, Ljung-Box, CUSUM and CUSUMSQ tests are conservative in short panels.
+* `ardl_diagnostics()` on a `panel_ardl()` fit also returns `by_panel` (p-values of each panel), `npanels` and `group_ids`. Panels too short for a test are left out of it with a warning. The plots show one line per panel.
+* `panel_ardl()` fits also hold `group_ids` and `design` (panel identifier and regressors of each residual). Estimates are unchanged. Fits saved by earlier versions must be estimated again before `ardl_diagnostics()`.
+* The idea of lagging the residuals within panels and keeping `group_ids` in the fit comes from Steve Nouatin (pull request #2).
+
 # ardlverse 2.1.2
 
 * `hausman_test()`: stops with an error when the two fits differ in dependent variable, regressors, lag orders `p` or `q`, `trend`, `id` or `time` variable, number of observations or number of groups.

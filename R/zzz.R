@@ -45,5 +45,5 @@
 utils::globalVariables(c(
   "dy", "y_lag1", "tau", "theta", "type", "multiplier", "horizon",
   "residuals", "fitted", "t", "cusum", "upper", "lower", "fourier",
-  "F_stat", "t_stat", "density", "after_stat"
+  "F_stat", "t_stat", "density", "after_stat", "grp"
 ))

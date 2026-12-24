@@ -12,7 +12,10 @@
 #' where K is the number of frequencies and T is the sample size.
 #'
 #' @param formula A formula specifying the model: gdp ~ investment + trade + ...
-#' @param data A data frame containing the time series data
+#'   Only variable names are accepted; \code{log(x)} and other transformed terms
+#'   stop with an error.
+#' @param data A data frame containing the time series data, complete and in
+#'   time order
 #' @param p Integer. Number of lags for dependent variable (default: 1)
 #' @param q Integer or vector. Number of lags for independent variables (default: 1)
 #' @param k Integer. Number of Fourier frequencies (default: 1, max: 3)
@@ -70,9 +73,9 @@ fourier_ardl <- function(formula, data, p = 1, q = 1, k = 1, case = 3,
   }
   
   # Parse formula
-  formula_vars <- all.vars(formula)
-  y_var <- formula_vars[1]
-  x_vars <- formula_vars[-1]
+  formula_vars <- .ardl_formula_vars(formula, data)
+  y_var <- formula_vars$y_var
+  x_vars <- formula_vars$x_vars
   n_x <- length(x_vars)
   
   # Handle q

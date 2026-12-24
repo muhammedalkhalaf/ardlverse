@@ -16,15 +16,21 @@
 #'     are homogeneous except fixed effects
 #' }
 #'
-#' @param formula A formula specifying the model: gdp ~ investment + trade + ... | group
-#' @param data A data frame in long panel format
+#' @param formula A formula specifying the model: gdp ~ investment + trade + ...
+#'   Only variable names are accepted; \code{log(x)} and other transformed terms
+#'   stop with an error.
+#'   The panels are given by \code{id}.
+#' @param data A data frame in long panel format. Rows with missing values at the
+#'   start or end of a panel are removed with a message; inside a panel they stop
+#'   with an error. Gaps in \code{time} give a warning.
 #' @param id Character. Name of the group/panel identifier variable
 #' @param time Character. Name of the time variable
 #' @param p Integer. Number of lags for dependent variable (default: 1)
 #' @param q Integer or vector. Number of lags for independent variables (default: 1)
 #' @param estimator Character. One of "pmg", "mg", or "dfe" (default: "pmg")
 #' @param threshold Numeric. Threshold for asymmetric decomposition (default: 0)
-#' @param effect Character. Type of effects: "individual", "time", "twoways" (default: "individual")
+#' @param effect Character. Only \code{"individual"} (the default) is implemented;
+#'   \code{"time"} and \code{"twoways"} stop with an error.
 #' @param bootstrap Logical. Use bootstrap for inference (default: FALSE)
 #' @param nboot Number of bootstrap replications (default: 500)
 #'
@@ -78,11 +84,15 @@ pnardl <- function(formula, data, id, time, p = 1, q = 1,
   
   estimator <- match.arg(estimator)
   effect <- match.arg(effect)
+  if (effect != "individual")
+    stop("effect = \"", effect, "\" is not implemented; only individual ",
+         "effects are estimated", call. = FALSE)
+  .check_panel_index(data, id, time)
   
   # Parse formula
-  formula_vars <- all.vars(formula)
-  y_var <- formula_vars[1]
-  x_vars <- formula_vars[-1]
+  formula_vars <- .ardl_formula_vars(formula, data, na_ok = TRUE)
+  y_var <- formula_vars$y_var
+  x_vars <- formula_vars$x_vars
   k <- length(x_vars)
   
   # Handle q
@@ -90,6 +100,8 @@ pnardl <- function(formula, data, id, time, p = 1, q = 1,
   
   # Get panel structure
   data <- data[order(data[[id]], data[[time]]), ]
+  data <- .trim_panel_missing(data, c(y_var, x_vars), id, time)
+  .warn_panel_gaps(data, id, time)
   groups <- unique(data[[id]])
   N <- length(groups)
   T_total <- nrow(data) / N
@@ -110,6 +122,11 @@ pnardl <- function(formula, data, id, time, p = 1, q = 1,
   } else if (estimator == "mg") {
     result <- .pnardl_mg(data_decomp, y_var, x_vars_all, x_vars, id, time,
                          p, q, effect, k, groups)
+    failed <- is.na(result$unit_ec)
+    if (any(failed))
+      warning(sum(failed), " of ", N, " panels could not be estimated and are ",
+              "not in the averages: ", .list_some(groups[failed]),
+              call. = FALSE)
   } else {
     result <- .pnardl_dfe(data_decomp, y_var, x_vars_all, x_vars, id, time,
                           p, q, effect, k)

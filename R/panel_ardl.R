@@ -25,14 +25,19 @@
 #'         Consistent only under slope homogeneity.
 #' }
 #'
-#' @param formula A formula \code{y ~ x1 + x2 + ...}.
-#' @param data A data frame containing panel data.
+#' @param formula A formula \code{y ~ x1 + x2 + ...} of variable names.
+#'   Transformed terms such as \code{log(x)} stop with an error; create the
+#'   variable in \code{data} first.
+#' @param data A data frame containing panel data. Lags and differences are
+#'   taken over the rows of each panel in time order: gaps in \code{time} and
+#'   rows with missing values give a warning, repeated periods an error.
 #' @param id Character. Name of the panel/group identifier column.
 #' @param time Character. Name of the time variable column.
 #' @param p Integer. Lags for dependent variable (default 1).
 #' @param q Integer or numeric vector. Lags for independent variables (default 1).
 #' @param estimator Character. One of \code{"pmg"}, \code{"mg"}, \code{"dfe"}.
-#' @param ec Logical. If \code{TRUE}, display error-correction form (default \code{TRUE}).
+#' @param ec Logical. Without effect: the error-correction form is always
+#'   reported. \code{FALSE} gives a warning.
 #' @param trend Logical. If \code{TRUE}, a linear time trend enters the
 #'   short-run part of each panel's equation next to the constant (default
 #'   \code{FALSE}). It counts from the first period in the data, in the units of
@@ -40,7 +45,9 @@
 #'   one trend coefficient per panel, DFE a common one; it is reported as
 #'   \code{_trend} in \code{short_run}.
 #' @param start_time Optional. Restrict estimation to observations at or after this time.
-#' @param cluster Logical. If \code{TRUE}, use cluster-robust standard errors where applicable (default \code{FALSE}).
+#' @param cluster Logical. If \code{TRUE}, standard errors clustered by panel
+#'   (default \code{FALSE}). Only for \code{estimator = "dfe"}; a warning is given
+#'   with the other estimators, whose standard errors do not change.
 #' @param maxiter Integer. Maximum iterations for PMG optimization (default 100).
 #' @param tol Numeric. Convergence tolerance (default 1e-6).
 #'
@@ -55,6 +62,7 @@
 #'   \item \code{residuals}, \code{fitted}: stacked over panels, in time order
 #'     within each panel.
 #'   \item \code{group_ids}: panel identifier of each residual.
+#'   \item \code{ngroups}, \code{groups}: number and identifiers of the panels used.
 #'   \item \code{design}: regressors of each residual's equation (lagged level
 #'     of y, levels of x, short-run differences and constant), used by
 #'     \code{\link{ardl_diagnostics}}.
@@ -88,21 +96,27 @@ panel_ardl <- function(formula, data, id, time, p = 1, q = 1,
 
   estimator <- match.arg(estimator)
 
-  if (!is.data.frame(data))       stop("'data' must be a data frame")
-  if (!id   %in% names(data))     stop(paste0("ID variable '",   id,   "' not found"))
-  if (!time %in% names(data))     stop(paste0("Time variable '", time, "' not found"))
+  .check_panel_index(data, id, time)
+  fv     <- .ardl_formula_vars(formula, data, na_ok = TRUE)
+  y_var  <- fv$y_var
+  x_vars <- fv$x_vars
 
-  formula_vars <- all.vars(formula)
-  y_var  <- formula_vars[1]
-  x_vars <- formula_vars[-1]
-
-  if (!y_var %in% names(data)) stop(paste0("'", y_var, "' not found in data"))
-  for (v in x_vars)
-    if (!v %in% names(data)) stop(paste0("'", v, "' not found in data"))
+  if (!isTRUE(ec))
+    warning("'ec' has no effect: the error-correction form is always reported",
+            call. = FALSE)
+  if (isTRUE(cluster) && estimator != "dfe")
+    warning("'cluster' has an effect only with estimator = \"dfe\"; the ",
+            toupper(estimator), " standard errors are not clustered",
+            call. = FALSE)
 
   data   <- data[order(data[[id]], data[[time]]), ]
   groups <- unique(data[[id]])
-  n_groups <- length(groups)
+
+  .warn_panel_gaps(data, id, time)
+  n_miss <- sum(!stats::complete.cases(data[, c(y_var, x_vars), drop = FALSE]))
+  if (n_miss)
+    warning(n_miss, " row(s) with missing values: these periods, and the ",
+            "periods whose lags need them, are not used", call. = FALSE)
 
   if (trend) {
     tt <- data[[time]]
@@ -124,6 +138,12 @@ panel_ardl <- function(formula, data, id, time, p = 1, q = 1,
     dfe = .estimate_dfe(data, y_var, x_vars, id, time, p, q, trend, start_time, cluster)
   )
 
+  used <- groups[groups %in% result$group_ids]
+  if (length(used) < length(groups))
+    warning(length(groups) - length(used), " of ", length(groups),
+            " panels have too few usable periods and are not used: ",
+            .list_some(groups[!groups %in% used]), call. = FALSE)
+
   result$call      <- match.call()
   result$formula   <- formula
   result$estimator <- estimator
@@ -134,8 +154,8 @@ panel_ardl <- function(formula, data, id, time, p = 1, q = 1,
   result$time      <- time
   result$p         <- p
   result$q         <- q
-  result$ngroups   <- n_groups
-  result$groups    <- groups
+  result$ngroups   <- length(used)
+  result$groups    <- used
 
   n <- result$nobs
   k <- length(result$long_run) + length(result$short_run)
@@ -657,11 +677,17 @@ print.panel_ardl <- function(x, ...) {
 #' @description Detailed summary of a fitted \code{panel_ardl} model with
 #'   long-run, short-run, and error-correction coefficients.
 #' @param object A \code{panel_ardl} object.
-#' @param digits Integer. Decimal digits to display (default 6).
+#' @param digits Integer. Decimal digits of coefficients and standard errors
+#'   (default 7).
 #' @param ... Additional arguments (currently ignored).
 #' @return Invisibly returns the summary as a list.
 #' @export
-summary.panel_ardl <- function(object, digits = 6, ...) {
+summary.panel_ardl <- function(object, digits = 7, ...) {
+
+  if (!is.numeric(digits) || length(digits) != 1L || is.na(digits) || digits < 0)
+    stop("'digits' must be a single non-negative number", call. = FALSE)
+  row_fmt <- paste0("  %-8s |  %12.", as.integer(digits), "f  %10.",
+                    as.integer(digits), "f  %7.2f  %6.4f %s\n")
 
   est_label <- switch(object$estimator,
     pmg = "Pooled Mean Group Regression",
@@ -688,8 +714,7 @@ summary.panel_ardl <- function(object, digits = 6, ...) {
     for (nm in names(coefs)) {
       stars <- ifelse(pv[nm] < 0.01, "**",
                ifelse(pv[nm] < 0.05, "* ", "  "))
-      cat(sprintf("  %-8s |  %12.7f  %10.7f  %7.2f  %6.4f %s\n",
-                  nm, coefs[nm], se[nm], zv[nm], pv[nm], stars))
+      cat(sprintf(row_fmt, nm, coefs[nm], se[nm], zv[nm], pv[nm], stars))
     }
     cat(rep("-", 78), "\n", sep = "")
   }

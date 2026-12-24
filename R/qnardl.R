@@ -21,7 +21,10 @@
 #' \deqn{x^-_t = \sum_{j=1}^{t} \min(\Delta x_j, 0)}
 #'
 #' @param formula A formula specifying the model: gdp ~ investment + trade + ...
-#' @param data A data frame containing the time series data
+#'   Only variable names are accepted; \code{log(x)} and other transformed terms
+#'   stop with an error.
+#' @param data A data frame containing the time series data, complete and in
+#'   time order
 #' @param tau Numeric vector of quantiles to estimate (default: c(0.25, 0.5, 0.75))
 #' @param p Integer. Number of lags for dependent variable (default: 1)
 #' @param q Integer or vector. Number of lags for independent variables (default: 1)
@@ -77,9 +80,9 @@ qnardl <- function(formula, data, tau = c(0.25, 0.5, 0.75),
                    p = 1, q = 1, decompose = NULL, trend = FALSE) {
   
   # Parse formula
-  formula_vars <- all.vars(formula)
-  y_var <- formula_vars[1]
-  x_vars <- formula_vars[-1]
+  formula_vars <- .ardl_formula_vars(formula, data)
+  y_var <- formula_vars$y_var
+  x_vars <- formula_vars$x_vars
   k <- length(x_vars)
   
   # Default: decompose all variables

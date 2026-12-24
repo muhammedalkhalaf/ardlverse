@@ -4,12 +4,13 @@
 \alias{summary.panel_ardl}
 \title{Summary Method for panel_ardl Objects}
 \usage{
-\method{summary}{panel_ardl}(object, digits = 6, ...)
+\method{summary}{panel_ardl}(object, digits = 7, ...)
 }
 \arguments{
 \item{object}{A \code{panel_ardl} object.}
 
-\item{digits}{Integer. Decimal digits to display (default 6).}
+\item{digits}{Integer. Decimal digits of coefficients and standard errors
+(default 7).}
 
 \item{...}{Additional arguments (currently ignored).}
 }

@@ -18,15 +18,21 @@ pnardl(formula, data, id, time, p = 1, q = 1,
 \method{summary}{pnardl}(object, ...)
 }
 \arguments{
-\item{formula}{A formula specifying the model: gdp ~ investment + trade + ...}
-\item{data}{A data frame in long panel format}
+\item{formula}{A formula specifying the model: gdp ~ investment + trade + ...
+Only variable names are accepted; \code{log(x)} and other transformed terms
+stop with an error.
+The panels are given by \code{id}.}
+\item{data}{A data frame in long panel format. Rows with missing values at the
+start or end of a panel are removed with a message; inside a panel they stop
+with an error. Gaps in \code{time} give a warning.}
 \item{id}{Character. Name of the group/panel identifier variable}
 \item{time}{Character. Name of the time variable}
 \item{p}{Integer. Number of lags for dependent variable (default: 1)}
 \item{q}{Integer or vector. Number of lags for independent variables (default: 1)}
 \item{estimator}{Character. One of "pmg", "mg", or "dfe" (default: "pmg")}
 \item{threshold}{Numeric. Threshold for asymmetric decomposition (default: 0)}
-\item{effect}{Character. Type of effects: "individual", "time", "twoways" (default: "individual")}
+\item{effect}{Character. Only \code{"individual"} (the default) is implemented;
+\code{"time"} and \code{"twoways"} stop with an error.}
 \item{bootstrap}{Logical. Use bootstrap for inference (default: FALSE)}
 \item{nboot}{Number of bootstrap replications (default: 500)}
 \item{x, object}{An object of class "pnardl"}

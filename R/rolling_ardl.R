@@ -19,15 +19,18 @@
 #' }
 #'
 #' @param formula A formula specifying the model: gdp ~ investment + trade + ...
-#' @param data A data frame containing the time series data
+#'   Only variable names are accepted; \code{log(x)} and other transformed terms
+#'   stop with an error.
+#' @param data A data frame containing the time series data, complete and in
+#'   time order
 #' @param method Character. Either "rolling" or "recursive" (default: "rolling")
 #' @param window Integer. Window size for rolling method (default: 50)
 #' @param min_obs Integer. Minimum observations for recursive method (default: 40)
 #' @param p Integer. Number of lags for dependent variable (default: 1)
 #' @param q Integer or vector. Number of lags for independent variables (default: 1)
 #' @param case Integer from 1-5 specifying deterministic components (default: 3)
-#' @param parallel Logical. Use parallel processing (default: FALSE)
-#' @param ncores Integer. Number of cores for parallel processing
+#' @param parallel Deprecated and ignored (the windows are estimated serially).
+#' @param ncores Deprecated and ignored.
 #'
 #' @return An object of class "rardl" containing:
 #' \itemize{
@@ -68,11 +71,14 @@ rardl <- function(formula, data, method = c("rolling", "recursive"),
                   parallel = FALSE, ncores = 2) {
   
   method <- match.arg(method)
+  if (isTRUE(parallel) || !missing(ncores))
+    warning("'parallel' and 'ncores' are deprecated and ignored; the windows ",
+            "are estimated serially", call. = FALSE)
   
   # Parse formula
-  formula_vars <- all.vars(formula)
-  y_var <- formula_vars[1]
-  x_vars <- formula_vars[-1]
+  formula_vars <- .ardl_formula_vars(formula, data)
+  y_var <- formula_vars$y_var
+  x_vars <- formula_vars$x_vars
   k <- length(x_vars)
   
   # Handle q as vector or scalar
@@ -160,6 +166,12 @@ rardl <- function(formula, data, method = c("rolling", "recursive"),
     })
   }
   
+  n_error <- sum(coint_decisions == "ERROR", na.rm = TRUE)
+  if (n_error)
+    warning(n_error, " of ", n_windows, " windows could not be estimated; ",
+            "their results are NA and their decision is \"ERROR\"",
+            call. = FALSE)
+
   # Detect structural breaks
   breaks <- .detect_ardl_breaks(F_stats, ec_coefs, lr_coefs)
   

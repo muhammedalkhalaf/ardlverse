@@ -1,7 +1,8 @@
-# Formula parsing shared by boot_ardl(), aardl(), mtnardl() and fbnardl().
+# Formula parsing shared by all estimation functions.
 # Only plain variable names are accepted: earlier versions passed the formula
 # through all.vars(), which silently turned log(y) ~ log(x) into y ~ x.
-.ardl_formula_vars <- function(formula, data) {
+# na_ok = TRUE leaves missing values to the caller (panel functions).
+.ardl_formula_vars <- function(formula, data, na_ok = FALSE) {
   if (!inherits(formula, "formula") || length(formula) != 3)
     stop("'formula' must be a two-sided formula such as y ~ x1 + x2", call. = FALSE)
   if (!is.data.frame(data)) stop("'data' must be a data frame", call. = FALSE)
@@ -32,7 +33,7 @@
   for (v in vars) {
     if (!is.numeric(data[[v]]))
       stop("variable '", v, "' must be numeric", call. = FALSE)
-    if (anyNA(data[[v]]))
+    if (!na_ok && anyNA(data[[v]]))
       stop("variable '", v, "' has missing values; the time series must be ",
            "complete and without gaps", call. = FALSE)
   }

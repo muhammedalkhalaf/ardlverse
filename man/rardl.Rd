@@ -18,16 +18,19 @@ rardl(formula, data, method = c("rolling", "recursive"),
 \method{plot}{rardl}(x, type = c("F", "ec", "lr", "all"), ...)
 }
 \arguments{
-\item{formula}{A formula specifying the model: gdp ~ investment + trade + ...}
-\item{data}{A data frame containing the time series data}
+\item{formula}{A formula specifying the model: gdp ~ investment + trade + ...
+Only variable names are accepted; \code{log(x)} and other transformed terms
+stop with an error.}
+\item{data}{A data frame containing the time series data, complete and in
+time order}
 \item{method}{Character. Either "rolling" or "recursive" (default: "rolling")}
 \item{window}{Integer. Window size for rolling method (default: 50)}
 \item{min_obs}{Integer. Minimum observations for recursive method (default: 40)}
 \item{p}{Integer. Number of lags for dependent variable (default: 1)}
 \item{q}{Integer or vector. Number of lags for independent variables (default: 1)}
 \item{case}{Integer from 1-5 specifying deterministic components (default: 3)}
-\item{parallel}{Logical. Use parallel processing (default: FALSE)}
-\item{ncores}{Integer. Number of cores for parallel processing}
+\item{parallel}{Deprecated and ignored (the windows are estimated serially).}
+\item{ncores}{Deprecated and ignored.}
 \item{x, object}{An object of class "rardl"}
 \item{type}{Character. Plot type: "F", "ec", "lr", or "all"}
 \item{...}{Additional arguments passed to methods}

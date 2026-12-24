@@ -5,6 +5,14 @@
 * `ardl_diagnostics()` on a `panel_ardl()` fit also returns `by_panel` (p-values of each panel), `npanels` and `group_ids`. Panels too short for a test are left out of it with a warning. The plots show one line per panel.
 * `panel_ardl()` fits also hold `group_ids` and `design` (panel identifier and regressors of each residual). Estimates are unchanged. Fits saved by earlier versions must be estimated again before `ardl_diagnostics()`.
 * `panel_ardl(trend = TRUE)` had no effect: the argument was stored but no trend entered the model, so the results were those of `trend = FALSE` without a message. A linear trend now enters the short-run part of each panel's equation next to the constant (one coefficient per panel for PMG and MG, a common one for DFE) and is reported as `_trend` in `short_run`. Results obtained with `trend = TRUE` in earlier versions are results without a trend and must be estimated again. Results with `trend = FALSE`, the default, are unchanged.
+* `panel_ardl()`, `pnardl()`, `rardl()`, `fourier_ardl()` and `qnardl()`: a formula such as `log(y) ~ log(x)` returned the estimates of `y ~ x` without a message. Transformed terms and interactions now stop with an error, as in `boot_ardl()`, `aardl()`, `mtnardl()` and `fbnardl()`. Results obtained from such formulas in earlier versions are results in levels.
+* `pnardl(effect = "time")` and `"twoways"` returned the results of individual effects under the other label. They are not implemented and now stop.
+* `panel_ardl()` and `pnardl()`: repeated periods within a panel stop with an error; gaps in `time` give a warning, because lags and differences then use the previous available period.
+* Missing values: `panel_ardl()` reports the incomplete rows in a warning. `pnardl()` removes incomplete rows at the start or end of a panel with a message and stops when they lie inside a panel, where the partial sums could not be continued. `rardl()`, `fourier_ardl()` and `qnardl()` stop.
+* `panel_ardl()`: `ngroups` and `groups`, and the number of groups printed, counted panels that were too short to be used. They now hold the panels used, and a warning names the others.
+* `pnardl(estimator = "mg")` reports panels that cannot be estimated, `rardl()` the windows.
+* Arguments without effect: `summary()` of a `panel_ardl()` fit now uses `digits` (default 7, the output printed so far); `panel_ardl(cluster = TRUE)` with PMG or MG, `panel_ardl(ec = FALSE)` and `rardl(parallel, ncores)` give a warning, and the help pages say so.
+* Estimates of all other calls are identical to version 2.1.2, except for `trend = TRUE`.
 * The idea of lagging the residuals within panels and keeping `group_ids` in the fit comes from Steve Nouatin (pull request #2).
 
 # ardlverse 2.1.2

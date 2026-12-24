@@ -19,8 +19,11 @@ qnardl(formula, data, tau = c(0.25, 0.5, 0.75),
 \method{plot}{qnardl}(x, var = NULL, type = "long_run", ...)
 }
 \arguments{
-  \item{formula}{A formula specifying the model: gdp ~ investment + trade + ...}
-  \item{data}{A data frame containing the time series data}
+  \item{formula}{A formula specifying the model: gdp ~ investment + trade + ...
+Only variable names are accepted; \code{log(x)} and other transformed terms
+stop with an error.}
+  \item{data}{A data frame containing the time series data, complete and in
+time order}
   \item{tau}{Numeric vector of quantiles to estimate (default: c(0.25, 0.5, 0.75))}
   \item{p}{Integer. Number of lags for dependent variable (default: 1)}
   \item{q}{Integer or vector. Number of lags for independent variables (default: 1)}

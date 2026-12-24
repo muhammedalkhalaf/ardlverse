@@ -21,9 +21,13 @@ panel_ardl(
 )
 }
 \arguments{
-\item{formula}{A formula \code{y ~ x1 + x2 + ...}.}
+\item{formula}{A formula \code{y ~ x1 + x2 + ...} of variable names.
+Transformed terms such as \code{log(x)} stop with an error; create the
+variable in \code{data} first.}
 
-\item{data}{A data frame containing panel data.}
+\item{data}{A data frame containing panel data. Lags and differences are
+taken over the rows of each panel in time order: gaps in \code{time} and
+rows with missing values give a warning, repeated periods an error.}
 
 \item{id}{Character. Name of the panel/group identifier column.}
 
@@ -35,18 +39,21 @@ panel_ardl(
 
 \item{estimator}{Character. One of \code{"pmg"}, \code{"mg"}, \code{"dfe"}.}
 
-\item{ec}{Logical. If \code{TRUE}, display error-correction form (default \code{TRUE}).}
+\item{ec}{Logical. Without effect: the error-correction form is always
+reported. \code{FALSE} gives a warning.}
 
 \item{trend}{Logical. If \code{TRUE}, a linear time trend enters the
-  short-run part of each panel's equation next to the constant (default
-  \code{FALSE}). It counts from the first period in the data, in the units of
-  \code{time} when that is numeric and in periods otherwise. PMG and MG estimate
-  one trend coefficient per panel, DFE a common one; it is reported as
-  \code{_trend} in \code{short_run}.}
+short-run part of each panel's equation next to the constant (default
+\code{FALSE}). It counts from the first period in the data, in the units of
+\code{time} when that is numeric and in periods otherwise. PMG and MG estimate
+one trend coefficient per panel, DFE a common one; it is reported as
+\code{_trend} in \code{short_run}.}
 
 \item{start_time}{Optional. Restrict estimation to observations at or after this time.}
 
-\item{cluster}{Logical. If \code{TRUE}, use cluster-robust standard errors where applicable (default \code{FALSE}).}
+\item{cluster}{Logical. If \code{TRUE}, standard errors clustered by panel
+(default \code{FALSE}). Only for \code{estimator = "dfe"}; a warning is given
+with the other estimators, whose standard errors do not change.}
 
 \item{maxiter}{Integer. Maximum iterations for PMG optimization (default 100).}
 
@@ -64,6 +71,7 @@ An object of class \code{"panel_ardl"} with components:
   \item \code{residuals}, \code{fitted}: stacked over panels, in time order
     within each panel.
   \item \code{group_ids}: panel identifier of each residual.
+  \item \code{ngroups}, \code{groups}: number and identifiers of the panels used.
   \item \code{design}: regressors of each residual's equation (lagged level
     of y, levels of x, short-run differences and constant), used by
     \code{\link{ardl_diagnostics}}.

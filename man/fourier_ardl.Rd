@@ -18,8 +18,11 @@ fourier_ardl(formula, data, p = 1, q = 1, k = 1, case = 3,
 \method{plot}{fourier_ardl}(x, which = "both", ...)
 }
 \arguments{
-  \item{formula}{A formula specifying the model: gdp ~ investment + trade + ...}
-  \item{data}{A data frame containing the time series data}
+  \item{formula}{A formula specifying the model: gdp ~ investment + trade + ...
+Only variable names are accepted; \code{log(x)} and other transformed terms
+stop with an error.}
+  \item{data}{A data frame containing the time series data, complete and in
+time order}
   \item{p}{Integer. Number of lags for dependent variable (default: 1)}
   \item{q}{Integer or vector. Number of lags for independent variables (default: 1)}
   \item{k}{Integer. Number of Fourier frequencies (default: 1, max: 3)}
